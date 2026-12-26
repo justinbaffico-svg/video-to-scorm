@@ -109,3 +109,7 @@ npm test
 ## About
 
 Built by Justin Baffico. [Project page](https://baffico.me/projects/video-to-scorm/)
+
+## License
+
+[MIT](LICENSE)

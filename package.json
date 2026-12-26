@@ -2,6 +2,7 @@
   "name": "video-to-scorm",
   "version": "1.0.0",
   "description": "Batch convert MP4 and video files into SCORM 1.2 / 2004 LMS packages with configurable completion thresholds and scrubbing controls",
+  "license": "MIT",
   "type": "module",
   "bin": {
     "video-to-scorm": "./dist/cli/index.js"
