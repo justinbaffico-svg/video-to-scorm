@@ -1,0 +1,572 @@
+<!DOCTYPE html>
+<html lang="en" data-theme="midnight-studio">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Video to SCORM Studio</title>
+  <script>
+    // Restore the last theme before first paint so the app never flashes the default look.
+    (function () {
+      try {
+        var cached = JSON.parse(localStorage.getItem('v2s.themeCache') || 'null');
+        if (!cached || !cached.id || !cached.vars) return;
+        var root = document.documentElement;
+        root.setAttribute('data-theme', cached.id);
+        Object.keys(cached.vars).forEach(function (k) { root.style.setProperty(k, cached.vars[k]); });
+        if (cached.scheme) root.style.colorScheme = cached.scheme;
+      } catch (_e) { /* storage unavailable: default theme */ }
+    })();
+  </script>
+  <link rel="stylesheet" href="/styles.css" />
+</head>
+<body>
+  <a class="skip-link" href="#source-path">Skip to the folder path</a>
+
+  <!-- ===== Top bar: brand, the three steps, help and theme ===== -->
+  <header class="topbar">
+    <div class="brand">
+      <span class="brand-mark" aria-hidden="true">
+        <svg viewBox="0 0 24 24" fill="none"><rect x="2.5" y="4.5" width="19" height="15" rx="3" stroke="currentColor" stroke-width="2"/><path d="M10 9l5.5 3-5.5 3V9z" fill="currentColor"/></svg>
+      </span>
+      <span class="brand-name">Video to SCORM Studio</span>
+    </div>
+
+    <ol class="steps" id="steps" aria-label="Steps">
+      <li class="step" data-step="source" data-status="current">
+        <button type="button" class="step-btn"><span class="step-num" aria-hidden="true">1</span><span class="step-label">Choose videos</span></button>
+      </li>
+      <li class="step" data-step="adjust" data-status="todo">
+        <button type="button" class="step-btn"><span class="step-num" aria-hidden="true">2</span><span class="step-label">Check and adjust</span></button>
+      </li>
+      <li class="step" data-step="build" data-status="todo">
+        <button type="button" class="step-btn"><span class="step-num" aria-hidden="true">3</span><span class="step-label">Build</span></button>
+      </li>
+    </ol>
+
+    <div class="topbar-actions">
+      <button id="how-it-works-btn" class="btn btn-quiet" type="button">How it works</button>
+      <button id="theme-btn" class="theme-btn" type="button" aria-haspopup="dialog" aria-expanded="false" aria-controls="theme-drawer">
+        <span class="theme-btn-swatches" id="theme-btn-swatches" aria-hidden="true"></span>
+        <span class="theme-btn-text"><span class="visually-hidden">Theme: </span><span id="theme-btn-name">Midnight Studio</span></span>
+      </button>
+    </div>
+  </header>
+
+  <!-- data-state is "empty" until at least one video is listed, then "loaded" -->
+  <main class="page" id="page" data-state="empty">
+
+    <!-- ===== Step 1: where the videos are ===== -->
+    <section class="source" id="source" data-tour="source" aria-labelledby="source-title">
+      <div class="source-intro">
+        <h1 id="source-title">Point to a folder of videos</h1>
+        <p>Paste the folder path or browse to it. Each video becomes its own SCORM package. Nothing is uploaded or copied, the videos stay where they are.</p>
+      </div>
+
+      <form class="pathbar" id="pathbar" novalidate>
+        <label class="pathbar-label" for="source-path" id="pathbar-label">Folder path</label>
+        <div class="pathbar-field">
+          <svg class="pathbar-icon" viewBox="0 0 24 24" fill="none" aria-hidden="true"><path d="M3 7.5A2.5 2.5 0 015.5 5h3.6l2 2.2h7.4A2.5 2.5 0 0121 9.7v7.8a2.5 2.5 0 01-2.5 2.5h-13A2.5 2.5 0 013 17.5v-10z" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"/></svg>
+          <input id="source-path" class="pathbar-input" type="text" placeholder="~/Movies/TrainingVideos" autocomplete="off" autocapitalize="off" spellcheck="false" />
+          <button id="browse-source-btn" class="btn btn-secondary" type="button">Browse…</button>
+          <button id="find-videos-btn" class="btn btn-primary" type="submit">Find videos</button>
+        </div>
+      </form>
+
+      <div class="source-options">
+        <label class="check">
+          <input id="scan-recursive-cb" type="checkbox" checked />
+          <span>Include subfolders</span>
+        </label>
+        <div class="recent" id="recent-folders" hidden>
+          <span class="recent-label">Recent</span>
+          <div class="recent-list" id="recent-list"></div>
+        </div>
+      </div>
+
+      <div class="source-alt">
+        <span class="source-alt-label">Other ways to add videos</span>
+        <button id="pick-files-btn" class="btn btn-quiet btn-sm" type="button">Upload files</button>
+        <button id="pick-folder-upload-btn" class="btn btn-quiet btn-sm" type="button">Upload a folder</button>
+        <span class="source-alt-hint">or drop videos anywhere on this page</span>
+        <button id="sample-btn" class="btn btn-link btn-sm" type="button" hidden>Try it with the sample video</button>
+        <input id="file-picker" type="file" multiple accept=".mp4,.mov,.m4v,.mkv,.avi,.webm,.wmv,.flv,.mpeg,.mpg,.ts,.srt,.vtt,video/*" hidden />
+        <input id="folder-picker" type="file" webkitdirectory directory multiple hidden />
+      </div>
+
+      <p class="source-formats">Works with .mp4, .mov, .mkv, .avi, .webm, .m4v and .wmv. A matching .srt or .vtt file next to a video is added as captions.</p>
+
+      <div class="source-status" id="source-status" role="status" hidden>
+        <span class="spinner" aria-hidden="true"></span>
+        <span id="source-status-text">Looking for videos…</span>
+      </div>
+      <div class="alert" id="global-alert" role="alert" hidden></div>
+    </section>
+
+    <!-- ===== Empty state only: how it works, tutorial video, guided tour ===== -->
+    <section class="howto" id="howto" aria-labelledby="howto-title">
+      <div class="howto-steps">
+        <h2 id="howto-title">How it works</h2>
+        <ol class="howto-list">
+          <li class="howto-item">
+            <svg class="howto-art" viewBox="0 0 48 48" fill="none" aria-hidden="true"><path d="M6 14a4 4 0 014-4h8l4 4.5h16a4 4 0 014 4V34a4 4 0 01-4 4H10a4 4 0 01-4-4V14z" stroke="currentColor" stroke-width="2.4" stroke-linejoin="round"/><path d="M20 22.5l8 4.5-8 4.5v-9z" fill="currentColor"/></svg>
+            <div>
+              <h3>Point to a folder</h3>
+              <p>Every video in it shows up in a list, each one ready to become a course.</p>
+            </div>
+          </li>
+          <li class="howto-item">
+            <svg class="howto-art" viewBox="0 0 48 48" fill="none" aria-hidden="true"><rect x="5" y="8" width="38" height="26" rx="4" stroke="currentColor" stroke-width="2.4"/><path d="M10 41h28" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" opacity=".35"/><path d="M10 41h19" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"/><path d="M33 37v8" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"/><path d="M21 16.5l8 4.5-8 4.5v-9z" fill="currentColor"/></svg>
+            <div>
+              <h3>Check the preview</h3>
+              <p>Pick a look, set how much must be watched, and play it against a simulated LMS.</p>
+            </div>
+          </li>
+          <li class="howto-item">
+            <svg class="howto-art" viewBox="0 0 48 48" fill="none" aria-hidden="true"><path d="M8 17l16-9 16 9v15l-16 9-16-9V17z" stroke="currentColor" stroke-width="2.4" stroke-linejoin="round"/><path d="M8 17l16 9 16-9M24 26v15" stroke="currentColor" stroke-width="2.4" stroke-linejoin="round"/></svg>
+            <div>
+              <h3>Build</h3>
+              <p>You get one SCORM .zip per video, ready for Absorb, Cornerstone or any SCORM LMS.</p>
+            </div>
+          </li>
+        </ol>
+        <div class="howto-actions">
+          <button id="start-tour-btn" class="btn btn-secondary" type="button">Take the guided tour</button>
+          <span class="howto-actions-note">Uses a built-in sample video. Takes about a minute.</span>
+        </div>
+      </div>
+
+      <figure class="howto-video" id="howto-video" hidden>
+        <button id="play-tutorial-btn" class="video-poster" type="button" aria-label="Watch the walkthrough video">
+          <video class="video-poster-frame" src="/preview/demo/media/video.mp4#t=6" preload="metadata" muted playsinline tabindex="-1" aria-hidden="true"></video>
+          <span class="video-poster-play" aria-hidden="true"><svg viewBox="0 0 24 24" fill="currentColor"><path d="M8 5.5v13l11-6.5-11-6.5z"/></svg></span>
+        </button>
+        <figcaption>Watch the walkthrough <span class="howto-video-length">32 seconds</span></figcaption>
+      </figure>
+    </section>
+
+    <!-- ===== Step 2: list, live preview, settings ===== -->
+    <div class="workspace" id="workspace" tabindex="-1" hidden>
+
+      <section class="videos-panel" id="videos-panel" data-tour="videos" aria-labelledby="videos-title">
+        <header class="panel-head">
+          <h2 id="videos-title">Videos <span class="count" id="video-count">0</span></h2>
+          <div class="panel-head-actions">
+            <button id="auto-trim-all-btn" class="btn btn-link btn-sm" type="button" title="Finds where the talking starts and stops in every video and trims the silence before and after">Trim dead air</button>
+            <button id="clear-queue-btn" class="btn btn-link btn-sm" type="button">Clear all</button>
+          </div>
+        </header>
+        <ul class="video-list" id="video-list"></ul>
+        <p class="videos-foot" id="videos-foot"></p>
+      </section>
+
+      <section class="preview-panel" id="preview-panel" data-tour="preview" aria-label="Preview of the selected video">
+        <header class="preview-head">
+          <div class="preview-title-wrap">
+            <label class="field-label" for="course-title">Course title</label>
+            <input id="course-title" class="title-input" type="text" autocomplete="off" />
+          </div>
+          <div class="preview-head-actions">
+            <button id="edit-video-btn" class="btn btn-secondary btn-sm" type="button">Trim and crop</button>
+            <button id="build-one-btn" class="btn btn-secondary btn-sm" type="button">Build this video</button>
+            <a id="download-one-btn" class="btn btn-secondary btn-sm" hidden>Download .zip</a>
+            <a id="download-mp4-btn" class="btn btn-quiet btn-sm" title="The finished video on its own, with your trims, cuts, crop and compression applied" hidden>Download .mp4</a>
+          </div>
+        </header>
+        <p class="preview-meta" id="preview-meta"></p>
+
+        <div class="stage" id="stage">
+          <iframe id="preview-iframe" title="Course preview" allow="fullscreen; autoplay"></iframe>
+          <canvas id="confetti-canvas" class="confetti-canvas" aria-hidden="true"></canvas>
+
+          <div id="completion-splash" class="completion-splash" role="status" hidden>
+            <div class="completion-card">
+              <span class="completion-check" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none"><path d="M5 12.5l4.5 4.5L19 7.5" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"/></svg></span>
+              <h3>The LMS marked this course complete</h3>
+              <p class="completion-sub">The video passed your completion mark and the player reported it.</p>
+              <dl class="completion-facts">
+                <div><dt>Sent to the LMS</dt><dd id="splash-status">completed</dd></div>
+                <div><dt>Watched</dt><dd id="splash-watched">90%</dd></div>
+                <div><dt>Format</dt><dd id="splash-standard">SCORM 1.2</dd></div>
+              </dl>
+              <div class="completion-actions">
+                <button id="splash-dismiss-btn" class="btn btn-primary btn-sm" type="button">Keep watching</button>
+                <button id="splash-replay-btn" class="btn btn-secondary btn-sm" type="button">Start as a new learner</button>
+              </div>
+            </div>
+          </div>
+
+          <button id="stage-collapse-btn" class="btn btn-secondary btn-sm stage-collapse" type="button" hidden>Exit full view</button>
+        </div>
+
+        <div class="stage-toolbar">
+          <span class="stage-hint">This is the real player, reporting to a simulated LMS.</span>
+          <div class="stage-toolbar-actions">
+            <button id="sim-relaunch-btn" class="btn btn-quiet btn-sm" type="button" title="Reloads the player and keeps the saved progress, like a learner coming back later">Close and reopen</button>
+            <button id="sim-reset-btn" class="btn btn-quiet btn-sm" type="button" title="Clears the saved progress">Start as a new learner</button>
+            <button id="stage-expand-btn" class="btn btn-quiet btn-sm" type="button">Full view</button>
+          </div>
+        </div>
+
+        <section class="lms" id="lms" aria-labelledby="lms-title">
+          <h3 id="lms-title">What the LMS records</h3>
+          <div class="lms-meter">
+            <div class="meter" id="watch-meter" role="progressbar" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0" aria-label="Watched">
+              <span class="meter-fill" id="watch-meter-fill"></span>
+              <span class="meter-goal" id="watch-meter-goal" aria-hidden="true"></span>
+            </div>
+            <p class="meter-caption"><strong id="insp-watched">0%</strong> watched. Completes at <strong id="insp-goal">90%</strong>.</p>
+          </div>
+          <dl class="lms-facts">
+            <div><dt>Status</dt><dd><span id="insp-status" class="status-chip" data-done="false">not attempted</span></dd></div>
+            <div><dt>Furthest point</dt><dd id="insp-max-viewed">00:00</dd></div>
+            <div><dt>Resume bookmark</dt><dd id="insp-location">None yet</dd></div>
+            <div><dt>Format</dt><dd id="insp-standard">SCORM 1.2</dd></div>
+            <div><dt>Saved progress data</dt><dd id="insp-suspend-len">0 of 4,096 characters</dd></div>
+          </dl>
+          <details class="lms-log">
+            <summary>SCORM calls <span class="count" id="log-count">0</span></summary>
+            <div id="scorm-api-log" class="api-log" tabindex="0" aria-label="SCORM call log"></div>
+          </details>
+        </section>
+
+        <section class="video-extras" aria-label="Edits, captions and identifier for this video">
+          <div class="extra">
+            <span class="field-label">Trim and crop</span>
+            <div class="extra-row">
+              <span id="edits-label" class="extra-value">No edits</span>
+              <button id="edits-open-btn" class="btn btn-quiet btn-sm" type="button">Edit</button>
+              <button id="edits-clear-btn" class="btn btn-link btn-sm btn-danger" type="button" hidden>Remove edits</button>
+            </div>
+          </div>
+          <div class="extra">
+            <span class="field-label">Captions</span>
+            <div class="extra-row">
+              <span id="cap-label" class="extra-value">None attached</span>
+              <button id="cap-add-btn" class="btn btn-quiet btn-sm" type="button">Attach .srt or .vtt</button>
+              <button id="cap-rm-btn" class="btn btn-link btn-sm btn-danger" type="button" hidden>Remove</button>
+              <input id="cap-input" type="file" accept=".vtt,.srt" hidden />
+            </div>
+          </div>
+          <div class="extra">
+            <label class="field-label" for="course-identifier">SCORM identifier</label>
+            <input id="course-identifier" class="input input-sm" type="text" autocomplete="off" spellcheck="false" />
+          </div>
+        </section>
+      </section>
+
+      <aside class="settings-panel" id="settings-panel" data-tour="settings" aria-label="Settings">
+        <div class="scope" id="scope" role="radiogroup" aria-label="Apply settings to">
+          <label class="scope-opt"><input type="radio" name="scope" value="all" checked /><span>All videos</span></label>
+          <label class="scope-opt"><input type="radio" name="scope" value="one" /><span>This video only</span></label>
+        </div>
+        <p class="scope-note" id="scope-note">Every video uses these settings unless you give it its own.</p>
+        <button id="scope-reset-btn" class="btn btn-link btn-sm" type="button" hidden>Go back to the shared settings</button>
+
+        <section class="setting" data-tour="look" aria-labelledby="look-title">
+          <h3 id="look-title">Look</h3>
+          <div class="look-current">
+            <span class="look-swatches" id="look-swatches" aria-hidden="true"></span>
+            <div class="look-text">
+              <strong id="look-name">Midnight Studio</strong>
+              <span id="look-tagline"></span>
+            </div>
+          </div>
+          <div class="look-strip" id="look-strip" role="listbox" aria-label="Themes"></div>
+          <button id="browse-themes-btn" class="btn btn-secondary btn-sm" type="button">Browse all themes</button>
+        </section>
+
+        <div class="setting-pair" data-tour="rules">
+          <section class="setting" aria-labelledby="completion-title">
+            <h3 id="completion-title">Completion</h3>
+            <div class="completion-row">
+              <label for="completion-number">Mark complete after watching</label>
+              <span class="pct-input"><input id="completion-number" type="number" min="1" max="100" value="90" inputmode="numeric" /><span aria-hidden="true">%</span></span>
+            </div>
+            <input id="completion-slider" class="range" type="range" min="1" max="100" value="90" aria-label="Completion percentage" />
+            <div class="chips" id="completion-presets" aria-label="Common values">
+              <button type="button" class="chip" data-pct="50">50%</button>
+              <button type="button" class="chip" data-pct="80">80%</button>
+              <button type="button" class="chip" data-pct="90">90%</button>
+              <button type="button" class="chip" data-pct="95">95%</button>
+              <button type="button" class="chip" data-pct="100">100%</button>
+            </div>
+            <p class="hint">Each second counts once. Rewatching a part or leaving the tab open does not add to it.</p>
+          </section>
+
+          <section class="setting" aria-labelledby="scrub-title">
+            <h3 id="scrub-title">Skipping ahead</h3>
+            <div class="choices" id="scrub-mode-group" role="radiogroup" aria-labelledby="scrub-title">
+              <label class="choice">
+                <input type="radio" name="scrubMode" value="none" />
+                <span class="choice-body"><strong>No skipping</strong><span>The timeline is locked in both directions.</span></span>
+              </label>
+              <label class="choice">
+                <input type="radio" name="scrubMode" value="viewed" checked />
+                <span class="choice-body"><strong>Back only</strong><span>Learners can go back over what they have watched, not ahead.</span></span>
+              </label>
+              <label class="choice">
+                <input type="radio" name="scrubMode" value="free" />
+                <span class="choice-body"><strong>Anywhere</strong><span>Learners can jump around. Completion still needs the watched amount.</span></span>
+              </label>
+            </div>
+          </section>
+        </div>
+
+        <section class="setting" aria-labelledby="package-title">
+          <h3 id="package-title">Package</h3>
+          <label class="field-label" for="scorm-version">SCORM version</label>
+          <select id="scorm-version" class="select">
+            <option value="1.2" selected>SCORM 1.2 (works everywhere, recommended)</option>
+            <option value="2004-3rd">SCORM 2004, 3rd edition</option>
+            <option value="2004-4th">SCORM 2004, 4th edition</option>
+          </select>
+          <label class="field-label" for="compression-select">Video size</label>
+          <select id="compression-select" class="select">
+            <option value="none" selected>Keep as is (only convert what a browser cannot play)</option>
+            <option value="1080p">Shrink to 1080p</option>
+            <option value="720p">Shrink to 720p (smaller upload)</option>
+            <option value="480p">Shrink to 480p (smallest)</option>
+          </select>
+          <label class="check slides-check"><input id="opt-slides" type="checkbox" /><span>Optimize for slides and screen shares</span></label>
+          <p class="hint">For webinars and recorded calls. Re-encodes at 15 frames per second with speech-quality audio, so files are usually much smaller. Text stays sharp; fast motion gets a little choppier.</p>
+        </section>
+
+        <details class="setting more" id="more-options">
+          <summary>More options</summary>
+          <label class="check"><input id="opt-resume" type="checkbox" checked /><span>Resume where the learner left off</span></label>
+          <label class="check"><input id="opt-unlock-complete" type="checkbox" checked /><span>Allow skipping once the course is complete</span></label>
+          <label class="check"><input id="opt-speed" type="checkbox" /><span>Show a playback speed control (0.75x to 2x)</span></label>
+          <label class="check"><input id="opt-autoplay" type="checkbox" /><span>Start playing on launch</span></label>
+          <label class="check"><input id="opt-exit-btn" type="checkbox" checked /><span>Show a "Save and exit" button</span></label>
+          <label class="check"><input id="opt-report-score" type="checkbox" /><span>Also send the watched amount as a score (0 to 100)</span></label>
+          <label class="field-label" for="completion-verb">Status sent on completion</label>
+          <select id="completion-verb" class="select">
+            <option value="completed" selected>completed (standard)</option>
+            <option value="passed">passed</option>
+          </select>
+        </details>
+      </aside>
+    </div>
+  </main>
+
+  <!-- ===== Step 3: where the packages go, and the build button ===== -->
+  <footer class="buildbar" id="buildbar" data-tour="build" hidden>
+    <div class="buildbar-out">
+      <label class="field-label" for="output-dir-input">Save packages to</label>
+      <div class="buildbar-out-row">
+        <input id="output-dir-input" class="input" type="text" placeholder="./output" autocomplete="off" spellcheck="false" />
+        <button id="browse-output-btn" class="btn btn-secondary btn-sm" type="button">Browse…</button>
+        <button id="reveal-output-btn" class="btn btn-quiet btn-sm" type="button">Open folder</button>
+      </div>
+    </div>
+    <div class="buildbar-status" role="status" aria-live="polite">
+      <span id="build-summary"></span>
+      <div class="build-progress" id="build-progress" role="progressbar" aria-valuemin="0" aria-valuemax="100" aria-label="Build progress" hidden><span class="build-progress-fill" id="build-progress-fill"></span></div>
+    </div>
+    <div class="buildbar-actions">
+      <a id="download-all-btn" class="btn btn-secondary" href="/api/download-all" download="all-scorm-packages.zip" hidden>Download all</a>
+      <button id="build-all-btn" class="btn btn-primary btn-lg" type="button" disabled>Build SCORM packages</button>
+    </div>
+  </footer>
+
+  <!-- ===== Theme drawer: a side sheet, so the app stays visible while it changes ===== -->
+  <aside class="drawer" id="theme-drawer" role="dialog" aria-modal="false" aria-labelledby="theme-drawer-title" hidden>
+    <header class="drawer-head">
+      <div>
+        <h2 id="theme-drawer-title">Themes</h2>
+        <p>Pick one and the whole app changes with it, so you see what your learners will see.</p>
+      </div>
+      <button id="close-theme-drawer-btn" class="icon-btn" type="button" aria-label="Close themes">
+        <svg viewBox="0 0 24 24" fill="none" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg>
+      </button>
+    </header>
+
+    <div class="theme-spec" id="theme-spec">
+      <div class="theme-spec-head">
+        <strong id="spec-theme-name">Midnight Studio</strong>
+        <span id="spec-theme-cat" class="tag">Standard</span>
+      </div>
+      <p id="spec-theme-tagline" class="theme-spec-tagline"></p>
+      <div id="spec-swatches" class="theme-spec-swatches"></div>
+      <div class="theme-spec-type">
+        <div id="spec-font-heading" class="theme-spec-heading"></div>
+        <div id="spec-font-body" class="theme-spec-body"></div>
+        <div id="spec-font-meta" class="theme-spec-meta"></div>
+      </div>
+    </div>
+
+    <div class="tabs" id="theme-filter-tabs" role="tablist" aria-label="Filter themes">
+      <button type="button" class="tab" role="tab" data-filter="all" aria-selected="true">All</button>
+      <button type="button" class="tab" role="tab" data-filter="standard" aria-selected="false">Standard</button>
+      <button type="button" class="tab" role="tab" data-filter="fun" aria-selected="false">Fun</button>
+    </div>
+    <div class="theme-grid" id="theme-grid" role="listbox" aria-label="Themes"></div>
+  </aside>
+
+  <!-- ===== Tutorial video ===== -->
+  <dialog class="dialog" id="tutorial-dialog" aria-labelledby="tutorial-title">
+    <header class="dialog-head">
+      <h2 id="tutorial-title">Walkthrough</h2>
+      <button id="close-tutorial-btn" class="icon-btn" type="button" aria-label="Close the walkthrough">
+        <svg viewBox="0 0 24 24" fill="none" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg>
+      </button>
+    </header>
+    <video id="tutorial-video" class="dialog-video" controls playsinline preload="none">
+      <track kind="captions" src="/preview/demo/media/captions.vtt" srclang="en" label="English" default />
+    </video>
+    <footer class="dialog-foot">
+      <p>This is a silent placeholder. The narrated version replaces it later.</p>
+      <button id="tutorial-tour-btn" class="btn btn-primary" type="button">Take the guided tour instead</button>
+    </footer>
+  </dialog>
+
+  <!-- ===== Trim, cut and crop editor ===== -->
+  <dialog class="dialog editor" id="editor-dialog" aria-labelledby="editor-title">
+    <header class="dialog-head">
+      <div class="editor-head-text">
+        <h2 id="editor-title">Trim, cut and crop</h2>
+        <p id="editor-sub" class="editor-sub"></p>
+      </div>
+      <button id="editor-close-btn" class="icon-btn" type="button" aria-label="Close without saving">
+        <svg viewBox="0 0 24 24" fill="none" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg>
+      </button>
+    </header>
+
+    <div class="editor-body">
+      <div class="editor-stage">
+        <div class="editor-frame" id="editor-frame">
+          <video id="editor-video" preload="auto" playsinline></video>
+          <img id="editor-still" class="editor-still" alt="" hidden />
+          <div class="crop-box" id="crop-box" hidden>
+            <span class="crop-handle" data-h="nw"></span><span class="crop-handle" data-h="n"></span><span class="crop-handle" data-h="ne"></span>
+            <span class="crop-handle" data-h="e"></span><span class="crop-handle" data-h="se"></span><span class="crop-handle" data-h="s"></span>
+            <span class="crop-handle" data-h="sw"></span><span class="crop-handle" data-h="w"></span>
+            <span class="crop-size" id="crop-size"></span>
+          </div>
+        </div>
+        <p class="editor-still-note" id="editor-still-note" hidden>This format cannot play in the browser, so you see still frames. Trims, cuts and crop still work.</p>
+      </div>
+
+      <div class="editor-transport">
+        <button id="ed-play-btn" class="btn btn-secondary btn-sm ed-play" type="button" aria-label="Play">
+          <svg class="ed-icon-play" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M8 5.5v13l11-6.5-11-6.5z"/></svg>
+          <svg class="ed-icon-pause" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M7 5h4v14H7zM13 5h4v14h-4z"/></svg>
+        </button>
+        <span class="ed-time"><span id="ed-time">0:00</span> <span class="ed-time-sep">/</span> <span id="ed-total">0:00</span></span>
+        <label class="check ed-skip"><input id="ed-skip-removed" type="checkbox" checked /><span>Skip removed parts</span></label>
+        <span class="ed-gap"></span>
+        <button id="ed-set-start" class="btn btn-quiet btn-sm" type="button" title="Start the course video at the playhead (shortcut: [ )">Start here</button>
+        <button id="ed-set-end" class="btn btn-quiet btn-sm" type="button" title="End the course video at the playhead (shortcut: ] )">End here</button>
+        <button id="ed-cut-btn" class="btn btn-quiet btn-sm" type="button" title="Mark where a cut begins, move the playhead, then press again to mark where it ends">Cut from here</button>
+        <button id="ed-cut-cancel" class="btn btn-link btn-sm" type="button" hidden>Cancel cut</button>
+      </div>
+
+      <div class="timeline" id="timeline" aria-label="Timeline. Click to move the playhead.">
+        <canvas id="tl-wave" class="tl-wave" aria-hidden="true"></canvas>
+        <div class="tl-layer" id="tl-layer"></div>
+        <div class="tl-playhead" id="tl-playhead" aria-hidden="true"></div>
+      </div>
+      <div class="tl-ruler" id="tl-ruler" aria-hidden="true"></div>
+
+      <div class="editor-grid">
+        <section class="ed-section" aria-labelledby="ed-trim-title">
+          <h3 id="ed-trim-title">Start and end</h3>
+          <div class="ed-times">
+            <label><span class="field-label">Start</span><input id="ed-start" class="input input-sm ed-time-input" type="text" inputmode="decimal" autocomplete="off" spellcheck="false" /></label>
+            <label><span class="field-label">End</span><input id="ed-end" class="input input-sm ed-time-input" type="text" inputmode="decimal" autocomplete="off" spellcheck="false" /></label>
+          </div>
+          <button id="ed-dead-air-btn" class="btn btn-secondary btn-sm" type="button" disabled>Trim the dead air</button>
+          <p class="hint" id="ed-audio-status">Reading the audio…</p>
+        </section>
+
+        <section class="ed-section" aria-labelledby="ed-cuts-title">
+          <h3 id="ed-cuts-title">Cuts</h3>
+          <ul class="ed-cuts" id="ed-cuts"></ul>
+          <p class="hint" id="ed-cuts-hint">To remove a section from the middle, put the playhead where it starts and press <strong>Cut from here</strong>, then move to where it ends and press <strong>…to here</strong>.</p>
+        </section>
+
+        <section class="ed-section" aria-labelledby="ed-crop-title">
+          <h3 id="ed-crop-title">Crop</h3>
+          <label class="check"><input id="ed-crop-on" type="checkbox" /><span>Crop the picture</span></label>
+          <div class="ed-crop-tools" id="ed-crop-tools" hidden>
+            <div class="chips" id="ed-crop-ratio" aria-label="Shape">
+              <button type="button" class="chip is-active" data-ratio="free" aria-pressed="true">Free</button>
+              <button type="button" class="chip" data-ratio="16:9" aria-pressed="false">16:9</button>
+              <button type="button" class="chip" data-ratio="4:3" aria-pressed="false">4:3</button>
+            </div>
+            <p class="hint">Drag the box or its handles over the video. Output size: <strong id="ed-crop-px">–</strong></p>
+            <button id="ed-crop-all-btn" class="btn btn-link btn-sm" type="button">Use this crop on every video</button>
+          </div>
+          <p class="hint" id="ed-crop-hint">Cuts out side panels, camera strips or toolbars so learners see only the content.</p>
+        </section>
+      </div>
+    </div>
+
+    <footer class="dialog-foot">
+      <p id="ed-summary" class="ed-summary"></p>
+      <div class="ed-foot-actions">
+        <button id="ed-reset-btn" class="btn btn-link btn-sm btn-danger" type="button">Remove all edits</button>
+        <button id="ed-cancel-btn" class="btn btn-quiet" type="button">Cancel</button>
+        <button id="ed-save-btn" class="btn btn-primary" type="button">Save edits</button>
+      </div>
+    </footer>
+  </dialog>
+
+  <!-- ===== Guided tour: a spotlight on the real controls, plus a card that explains them ===== -->
+  <div class="tour" id="tour" hidden>
+    <div class="tour-spot" id="tour-spot" aria-hidden="true"></div>
+    <div class="tour-card" id="tour-card" role="dialog" aria-labelledby="tour-title" aria-describedby="tour-body">
+      <p class="tour-count" id="tour-count">Step 1 of 6</p>
+      <h2 id="tour-title"></h2>
+      <p id="tour-body"></p>
+      <div class="tour-actions">
+        <button id="tour-skip-btn" class="btn btn-link btn-sm" type="button">End tour</button>
+        <span class="tour-actions-gap"></span>
+        <button id="tour-back-btn" class="btn btn-quiet btn-sm" type="button">Back</button>
+        <button id="tour-next-btn" class="btn btn-primary btn-sm" type="button">Next</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- ===== Shown while files are dragged over the window ===== -->
+  <div class="drop-overlay" id="drop-overlay" hidden>
+    <div class="drop-overlay-card">
+      <svg viewBox="0 0 24 24" fill="none" aria-hidden="true"><path d="M12 16V4m0 0L7.5 8.5M12 4l4.5 4.5M4 17v1.5A2.5 2.5 0 006.5 21h11a2.5 2.5 0 002.5-2.5V17" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>
+      <strong>Drop to add videos</strong>
+      <span>Videos, folders, and matching .srt or .vtt captions</span>
+    </div>
+  </div>
+
+  <!-- ===== Templates cloned by app.js ===== -->
+  <template id="tpl-video-row">
+    <li class="video-row" data-id="" data-status="ready">
+      <button type="button" class="video-row-main">
+        <span class="video-row-title"></span>
+        <span class="video-row-meta"></span>
+      </button>
+      <span class="video-row-status"></span>
+      <a class="icon-btn video-row-download" title="Download .zip" aria-label="Download package" hidden>
+        <svg viewBox="0 0 24 24" fill="none" aria-hidden="true"><path d="M12 4v11m0 0l-4.5-4.5M12 15l4.5-4.5M5 19h14" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>
+      </a>
+      <button type="button" class="icon-btn video-row-remove" title="Remove from the list" aria-label="Remove video">
+        <svg viewBox="0 0 24 24" fill="none" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg>
+      </button>
+      <span class="video-row-progress" hidden><span class="video-row-progress-fill"></span></span>
+    </li>
+  </template>
+
+  <template id="tpl-theme-card">
+    <button type="button" class="theme-card" role="option" aria-selected="false" data-theme-id="">
+      <span class="theme-mini" aria-hidden="true">
+        <span class="theme-mini-bar"><span class="theme-mini-title">Course title</span><span class="theme-mini-pill">90%</span></span>
+        <span class="theme-mini-stage"><span class="theme-mini-play"></span><span class="theme-mini-track"><span class="theme-mini-fill"></span></span></span>
+      </span>
+      <span class="theme-card-name"></span>
+      <span class="theme-card-font"></span>
+      <span class="theme-card-check" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none"><path d="M5 12.5l4.5 4.5L19 7.5" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/></svg></span>
+    </button>
+  </template>
+
+  <script src="/app.js"></script>
+</body>
+</html>

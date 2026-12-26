@@ -1,0 +1,21 @@
+node_modules/
+dist/
+output/
+.tmp-uploads/
+.DS_Store
+*.log
+
+# Local videos, packages and working files
+*.zip
+*.csv
+*.xlsx
+*.mp4
+*.mov
+*.mkv
+*.avi
+*.webm
+*.m4v
+*.wmv
+
+# The built-in demo stays in git
+!assets/demo/**
